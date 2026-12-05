@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "gen-users": "tsx scripts/gen-users.ts",
-    "check-tree": "tsx scripts/check-tree.ts"
+    "check-tree": "tsx scripts/check-tree.ts",
+    "exchange": "tsx --env-file=.env.local scripts/exchange.ts"
   },
   "dependencies": {
     "next": "16.5.0",
