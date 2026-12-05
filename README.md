@@ -2,6 +2,8 @@
 
 Live proof-of-reserves on Monad: an exchange's on-chain reserves are checked against its committed liabilities every block. Built at Monad Blitz.
 
+**Live:** https://canli-rezerv-kaniti.vercel.app
+
 ## Contracts (Monad testnet, chain 10143)
 
 | Contract | Address |
