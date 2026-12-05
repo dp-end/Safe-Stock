@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Hex } from "viem";
 import { reserveMonitorAbi } from "@/lib/abi";
 import { MONITOR_ADDRESS, STATUS, formatRatio, formatToken, publicClient } from "@/lib/chain";
@@ -25,6 +25,35 @@ export default function CheckAccount() {
   const [verified, setVerified] = useState<boolean | null>(null);
   const [vault, setVault] = useState<Vault | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // After the first check, keep the vault status live: re-read it every ~3 s while the page is visible.
+  // (3 s, not faster: every phone in the room shares the venue's IP and the RPC's per-IP limit.)
+  const watching = verified !== null;
+  useEffect(() => {
+    if (!watching) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function tick() {
+      if (document.visibilityState === "visible") {
+        try {
+          const [reserves, liabilities, code, ratioBps, lastCommit, block] = await publicClient.readContract({
+            address: MONITOR_ADDRESS,
+            abi: reserveMonitorAbi,
+            functionName: "snapshot",
+          });
+          if (alive) setVault({ reserves, liabilities, code, ratioBps, blocksSinceCommit: block - lastCommit });
+        } catch {
+          // keep the last value; the next tick retries
+        }
+      }
+      if (alive) timer = setTimeout(tick, 3000 + Math.random() * 500);
+    }
+    timer = setTimeout(tick, 3000);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [watching]);
 
   async function getAccount() {
     setBusy("account");
@@ -119,6 +148,12 @@ export default function CheckAccount() {
           </div>
         )}
         {verified !== null && vault && <VaultStatus vault={vault} />}
+        {verified !== null && vault && (
+          <p className="-mt-2 text-xs text-white/50">
+            <span className="mr-1.5 inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+            Kasa durumu canlı: 3 saniyede bir zincirden okunuyor
+          </p>
+        )}
         {verified === false && (
           <div className="rounded-xl border border-red-400/50 bg-red-500/15 px-5 py-4">
             <div className="text-xl font-semibold text-red-300">✗ Bu bakiye zincirdeki kökte yok</div>
