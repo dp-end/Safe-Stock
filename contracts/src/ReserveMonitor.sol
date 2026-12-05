@@ -9,11 +9,23 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 ///         as the root of a Merkle sum tree. Every block anyone can see whether
 ///         reserves still cover liabilities.
 contract ReserveMonitor {
+    uint8 public constant STATUS_HEALTHY = 0; // reserves >= liabilities
+    uint8 public constant STATUS_UNDER_RESERVED = 1; // reserves < liabilities
+    uint8 public constant STATUS_STALE = 2; // no commit yet, or none for staleBlocks blocks
+
     IERC20 public immutable token;
     address public immutable exchange;
     uint256 public immutable staleBlocks;
     address[] private reserveWallets;
 
+    bytes32 public liabilitiesRoot;
+    uint256 public totalLiabilities;
+    uint256 public lastCommitBlock;
+
+    event LiabilitiesCommitted(bytes32 indexed root, uint256 total, uint256 reserves, uint256 blockNumber);
+
+    error NotExchange();
+    error ZeroLiabilities();
     error NoReserveWallets();
 
     constructor(IERC20 token_, address exchange_, address[] memory wallets_, uint256 staleBlocks_) {
@@ -22,6 +34,23 @@ contract ReserveMonitor {
         exchange = exchange_;
         reserveWallets = wallets_;
         staleBlocks = staleBlocks_;
+    }
+
+    // ---------------------------------------------------------------------
+    // Exchange
+    // ---------------------------------------------------------------------
+
+    /// @notice The exchange publishes the Merkle sum tree root of all user balances.
+    function commitLiabilities(bytes32 root, uint256 total) external {
+        if (msg.sender != exchange) revert NotExchange();
+        if (total == 0) revert ZeroLiabilities();
+
+        liabilitiesRoot = root;
+        totalLiabilities = total;
+        lastCommitBlock = block.number;
+
+        uint256 r = reserves();
+        emit LiabilitiesCommitted(root, total, r, block.number);
     }
 
     // ---------------------------------------------------------------------
@@ -36,7 +65,42 @@ contract ReserveMonitor {
         }
     }
 
+    /// @notice Current status and reserve ratio in basis points (10526 = 105.26%).
+    function status() external view returns (uint8 code, uint256 ratioBps) {
+        return _status(reserves());
+    }
+
+    /// @notice Everything the dashboard needs in one call.
+    function snapshot()
+        external
+        view
+        returns (
+            uint256 reserves_,
+            uint256 liabilities,
+            uint8 code,
+            uint256 ratioBps,
+            uint256 lastCommit,
+            uint256 currentBlock
+        )
+    {
+        reserves_ = reserves();
+        (code, ratioBps) = _status(reserves_);
+        return (reserves_, totalLiabilities, code, ratioBps, lastCommitBlock, block.number);
+    }
+
     function getReserveWallets() external view returns (address[] memory) {
         return reserveWallets;
+    }
+
+    // ---------------------------------------------------------------------
+    // Internal
+    // ---------------------------------------------------------------------
+
+    function _status(uint256 r) internal view returns (uint8 code, uint256 ratioBps) {
+        if (lastCommitBlock == 0) return (STATUS_STALE, 0);
+        ratioBps = r * 10_000 / totalLiabilities;
+        if (r < totalLiabilities) return (STATUS_UNDER_RESERVED, ratioBps);
+        if (block.number - lastCommitBlock > staleBlocks) return (STATUS_STALE, ratioBps);
+        return (STATUS_HEALTHY, ratioBps);
     }
 }
