@@ -154,11 +154,12 @@ contract ReserveMonitorTest is Test {
         _commit(root, committedTotal);
     }
 
-    /// Golden vector: the TypeScript tree must produce exactly this root.
+    /// Golden vector: web/lib/tree.ts produces exactly this root (pnpm check-tree).
     function test_GoldenVectorRoot() public {
         (,,,,,, bytes32 root) = _commitExampleTree(1000);
         console.log("golden root:");
         console.logBytes32(root);
+        assertEq(root, 0xb33896e87295391a84528c28ed5097fdc7e1fb4b07510b1ddda376895baf437b);
     }
 
     /// Test 4: a correct proof is accepted (leftmost and rightmost leaf)
