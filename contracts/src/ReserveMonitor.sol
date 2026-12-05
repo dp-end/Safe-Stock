@@ -23,6 +23,7 @@ contract ReserveMonitor {
     uint256 public lastCommitBlock;
 
     event LiabilitiesCommitted(bytes32 indexed root, uint256 total, uint256 reserves, uint256 blockNumber);
+    event Alarm(uint8 indexed statusCode, uint256 reserves, uint256 liabilities, uint256 blockNumber);
 
     error NotExchange();
     error ZeroLiabilities();
@@ -51,6 +52,7 @@ contract ReserveMonitor {
 
         uint256 r = reserves();
         emit LiabilitiesCommitted(root, total, r, block.number);
+        if (r < total) emit Alarm(STATUS_UNDER_RESERVED, r, total, block.number);
     }
 
     // ---------------------------------------------------------------------
@@ -86,6 +88,14 @@ contract ReserveMonitor {
         reserves_ = reserves();
         (code, ratioBps) = _status(reserves_);
         return (reserves_, totalLiabilities, code, ratioBps, lastCommitBlock, block.number);
+    }
+
+    /// @notice Writes the current alarm to the chain. The contract cannot see token
+    ///         transfers, so someone (dashboard, bot, anyone) calls this to record it.
+    function poke() external returns (uint8 code) {
+        uint256 r = reserves();
+        (code,) = _status(r);
+        if (code != STATUS_HEALTHY) emit Alarm(code, r, totalLiabilities, block.number);
     }
 
     function getReserveWallets() external view returns (address[] memory) {

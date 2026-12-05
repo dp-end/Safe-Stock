@@ -18,6 +18,7 @@ contract ReserveMonitorTest is Test {
     address exchange = makeAddr("exchange");
     address cold = makeAddr("cold");
     address hot = makeAddr("hot");
+    address escape = makeAddr("escape");
 
     function setUp() public {
         token = new MockUSDC();
@@ -55,6 +56,38 @@ contract ReserveMonitorTest is Test {
         (uint8 code, uint256 ratio) = monitor.status();
         assertEq(code, monitor.STATUS_HEALTHY());
         assertEq(ratio, 10526);
+    }
+
+    /// Test 2: founder moves 200k out -> under-reserved, 84.21%, poke() records the alarm
+    function test_UnderReservedAfterEscape_PokeEmitsAlarm() public {
+        _commit(SOME_ROOT, LIABILITIES);
+
+        vm.prank(cold);
+        token.transfer(escape, 200_000e6);
+
+        (uint8 code, uint256 ratio) = monitor.status();
+        assertEq(code, monitor.STATUS_UNDER_RESERVED());
+        assertEq(ratio, 8421);
+
+        vm.expectEmit(true, false, false, true, address(monitor));
+        emit ReserveMonitor.Alarm(1, 800_000e6, LIABILITIES, block.number);
+        monitor.poke();
+    }
+
+    function test_CommitEmitsAlarmWhenUnderReserved() public {
+        vm.prank(cold);
+        token.transfer(escape, 200_000e6);
+
+        vm.expectEmit(true, false, false, true, address(monitor));
+        emit ReserveMonitor.Alarm(1, 800_000e6, LIABILITIES, block.number);
+        _commit(SOME_ROOT, LIABILITIES);
+    }
+
+    function test_PokeDoesNothingWhenHealthy() public {
+        _commit(SOME_ROOT, LIABILITIES);
+        vm.recordLogs();
+        monitor.poke();
+        assertEq(vm.getRecordedLogs().length, 0);
     }
 
     /// Test 3: exactly STALE_BLOCKS later still healthy, one more block -> stale
