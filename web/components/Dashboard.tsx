@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import CheckQr from "@/components/CheckQr";
+import Logo from "@/components/Logo";
 import OperatorPanel, { type EscapeResult } from "@/components/OperatorPanel";
 import { reserveMonitorAbi } from "@/lib/abi";
 import {
@@ -74,7 +75,10 @@ export default function Dashboard() {
     <main className={`flex-1 flex flex-col transition-colors duration-300 ${theme.page}`}>
       <header className="flex items-center justify-between px-8 py-5 border-b border-white/10">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Canlı Rezerv Kanıtı</h1>
+          <h1 className="flex items-center gap-2.5 text-xl font-semibold tracking-tight">
+            <Logo size={26} />
+            Safe Stock
+          </h1>
           <p className="text-sm text-white/60">Borsanın kasası, her blokta zincirde · Monad testnet</p>
         </div>
         <div className="text-right font-mono text-sm text-white/70">

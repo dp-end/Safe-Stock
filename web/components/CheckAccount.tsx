@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Hex } from "viem";
+import Logo from "@/components/Logo";
 import { reserveMonitorAbi } from "@/lib/abi";
 import { MONITOR_ADDRESS, STATUS, publicClient } from "@/lib/chain";
 
@@ -157,6 +158,10 @@ export default function CheckAccount() {
       {flash && <div className="pointer-events-none fixed inset-0 z-50 animate-pulse bg-red-600/60" />}
       <div className="w-full max-w-sm flex flex-col gap-4">
         <header className="text-center">
+          <div className="mb-3 flex items-center justify-center gap-2 text-sm font-semibold text-white/70">
+            <Logo size={22} />
+            Safe Stock
+          </div>
           <h1 className="text-3xl font-semibold tracking-tight">Param içeride mi?</h1>
           <p className="mt-1 text-white/60">Borsaya güvenme, zincirden kendin bak.</p>
         </header>

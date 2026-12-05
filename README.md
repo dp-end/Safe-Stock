@@ -1,6 +1,6 @@
-# Canlı Rezerv Kanıtı
+# Safe Stock
 
-Kripto borsasının kasasında, kullanıcılarına borçlu olduğu kadar para olup olmadığını Monad üzerinde her blokta kontrol eden ve eksik çıktığı anda alarm veren canlı denetim sistemi. Monad Blitz'te geliştirildi.
+**Canlı rezerv kanıtı.** Kripto borsasının kasasında, kullanıcılarına borçlu olduğu kadar para olup olmadığını Monad üzerinde her blokta kontrol eden ve eksik çıktığı anda alarm veren canlı denetim sistemi. Monad Blitz'te geliştirildi.
 
 **Canlı panel:** https://canli-rezerv-kaniti.vercel.app · **Telefondan kontrol ("Param içeride mi?"):** https://canli-rezerv-kaniti.vercel.app/kontrol
 

@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Canlı Rezerv Kanıtı",
-  description: "Borsanın kasası her blokta zincirde denetleniyor. Monad testnet.",
+  title: "Safe Stock",
+  description: "Safe Stock: borsanın kasası, her blokta zincirde. Monad testnet.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
