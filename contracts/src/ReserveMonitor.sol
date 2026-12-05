@@ -9,6 +9,13 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 ///         as the root of a Merkle sum tree. Every block anyone can see whether
 ///         reserves still cover liabilities.
 contract ReserveMonitor {
+    /// @notice One step of an inclusion proof: the sibling node on the path to the root.
+    struct ProofStep {
+        bytes32 siblingHash;
+        uint256 siblingSum;
+        bool siblingOnLeft;
+    }
+
     uint8 public constant STATUS_HEALTHY = 0; // reserves >= liabilities
     uint8 public constant STATUS_UNDER_RESERVED = 1; // reserves < liabilities
     uint8 public constant STATUS_STALE = 2; // no commit yet, or none for staleBlocks blocks
@@ -100,6 +107,45 @@ contract ReserveMonitor {
 
     function getReserveWallets() external view returns (address[] memory) {
         return reserveWallets;
+    }
+
+    // ---------------------------------------------------------------------
+    // Merkle sum tree
+    // ---------------------------------------------------------------------
+
+    /// @dev 0x00 prefix: a leaf can never be read as an inner node.
+    function leafHash(bytes32 userHash, uint256 balance) public pure returns (bytes32) {
+        return keccak256(abi.encodePacked(bytes1(0x00), userHash, balance));
+    }
+
+    /// @dev 0x01 prefix; both child sums are hashed separately.
+    function nodeHash(bytes32 leftHash, uint256 leftSum, bytes32 rightHash, uint256 rightSum)
+        public
+        pure
+        returns (bytes32)
+    {
+        return keccak256(abi.encodePacked(bytes1(0x01), leftHash, leftSum, rightHash, rightSum));
+    }
+
+    /// @notice True if (userHash, balance) is a leaf of the committed tree and the
+    ///         path sums up to the committed total liabilities.
+    function verifyInclusion(bytes32 userHash, uint256 balance, ProofStep[] calldata proof)
+        external
+        view
+        returns (bool)
+    {
+        if (lastCommitBlock == 0) return false;
+
+        bytes32 hash = leafHash(userHash, balance);
+        uint256 sum = balance;
+        for (uint256 i; i < proof.length; ++i) {
+            ProofStep calldata step = proof[i];
+            hash = step.siblingOnLeft
+                ? nodeHash(step.siblingHash, step.siblingSum, hash, sum)
+                : nodeHash(hash, sum, step.siblingHash, step.siblingSum);
+            sum += step.siblingSum;
+        }
+        return hash == liabilitiesRoot && sum == totalLiabilities;
     }
 
     // ---------------------------------------------------------------------

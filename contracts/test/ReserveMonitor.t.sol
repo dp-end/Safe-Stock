@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Test} from "forge-std/Test.sol";
+import {Test, console} from "forge-std/Test.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {MockUSDC} from "../src/MockUSDC.sol";
 import {ReserveMonitor} from "../src/ReserveMonitor.sol";
@@ -124,5 +124,103 @@ contract ReserveMonitorTest is Test {
         vm.prank(exchange);
         vm.expectRevert(ReserveMonitor.ZeroLiabilities.selector);
         monitor.commitLiabilities(SOME_ROOT, 0);
+    }
+
+    // ------------------------------------------------------------------
+    // Merkle sum tree: Ali 100, Ayse 200, Can 400, Ece 300
+    // ------------------------------------------------------------------
+
+    bytes32 constant ALI = keccak256("ali");
+    bytes32 constant AYSE = keccak256("ayse");
+    bytes32 constant CAN = keccak256("can");
+    bytes32 constant ECE = keccak256("ece");
+
+    function _step(bytes32 h, uint256 s, bool left) internal pure returns (ReserveMonitor.ProofStep memory) {
+        return ReserveMonitor.ProofStep({siblingHash: h, siblingSum: s, siblingOnLeft: left});
+    }
+
+    /// Builds the 4-leaf example tree and commits it. Returns the nodes needed for proofs.
+    function _commitExampleTree(uint256 committedTotal)
+        internal
+        returns (bytes32 l1, bytes32 l2, bytes32 l3, bytes32 l4, bytes32 h12, bytes32 h34, bytes32 root)
+    {
+        l1 = monitor.leafHash(ALI, 100);
+        l2 = monitor.leafHash(AYSE, 200);
+        l3 = monitor.leafHash(CAN, 400);
+        l4 = monitor.leafHash(ECE, 300);
+        h12 = monitor.nodeHash(l1, 100, l2, 200);
+        h34 = monitor.nodeHash(l3, 400, l4, 300);
+        root = monitor.nodeHash(h12, 300, h34, 700);
+        _commit(root, committedTotal);
+    }
+
+    /// Golden vector: the TypeScript tree must produce exactly this root.
+    function test_GoldenVectorRoot() public {
+        (,,,,,, bytes32 root) = _commitExampleTree(1000);
+        console.log("golden root:");
+        console.logBytes32(root);
+    }
+
+    /// Test 4: a correct proof is accepted (leftmost and rightmost leaf)
+    function test_ValidProofAccepted() public {
+        (, bytes32 l2, bytes32 l3,, bytes32 h12, bytes32 h34,) = _commitExampleTree(1000);
+
+        ReserveMonitor.ProofStep[] memory ali = new ReserveMonitor.ProofStep[](2);
+        ali[0] = _step(l2, 200, false);
+        ali[1] = _step(h34, 700, false);
+        assertTrue(monitor.verifyInclusion(ALI, 100, ali));
+
+        ReserveMonitor.ProofStep[] memory ece = new ReserveMonitor.ProofStep[](2);
+        ece[0] = _step(l3, 400, true);
+        ece[1] = _step(h12, 300, true);
+        assertTrue(monitor.verifyInclusion(ECE, 300, ece));
+    }
+
+    /// Test 5: wrong balance or wrong sibling is rejected
+    function test_WrongBalanceOrSiblingRejected() public {
+        (, bytes32 l2,,,, bytes32 h34,) = _commitExampleTree(1000);
+
+        ReserveMonitor.ProofStep[] memory proof = new ReserveMonitor.ProofStep[](2);
+        proof[0] = _step(l2, 200, false);
+        proof[1] = _step(h34, 700, false);
+        assertFalse(monitor.verifyInclusion(ALI, 101, proof));
+
+        proof[0] = _step(l2, 201, false);
+        assertFalse(monitor.verifyInclusion(ALI, 100, proof));
+
+        proof[0] = _step(l2, 200, true); // wrong direction
+        assertFalse(monitor.verifyInclusion(ALI, 100, proof));
+    }
+
+    /// A wrong committed total makes every proof fail.
+    function test_WrongTotalRejected() public {
+        (, bytes32 l2,,,, bytes32 h34,) = _commitExampleTree(999);
+
+        ReserveMonitor.ProofStep[] memory proof = new ReserveMonitor.ProofStep[](2);
+        proof[0] = _step(l2, 200, false);
+        proof[1] = _step(h34, 700, false);
+        assertFalse(monitor.verifyInclusion(ALI, 100, proof));
+    }
+
+    /// Test 7: 3 users padded with one empty leaf (balance 0) still verify
+    function test_PaddedTreeWithThreeUsers() public {
+        bytes32 l1 = monitor.leafHash(ALI, 100);
+        bytes32 l2 = monitor.leafHash(AYSE, 200);
+        bytes32 l3 = monitor.leafHash(CAN, 400);
+        bytes32 empty = monitor.leafHash(bytes32(0), 0);
+        bytes32 h12 = monitor.nodeHash(l1, 100, l2, 200);
+        bytes32 h34 = monitor.nodeHash(l3, 400, empty, 0);
+        bytes32 root = monitor.nodeHash(h12, 300, h34, 400);
+        _commit(root, 700);
+
+        ReserveMonitor.ProofStep[] memory proof = new ReserveMonitor.ProofStep[](2);
+        proof[0] = _step(empty, 0, false);
+        proof[1] = _step(h12, 300, true);
+        assertTrue(monitor.verifyInclusion(CAN, 400, proof));
+    }
+
+    function test_NoProofVerifiesBeforeFirstCommit() public view {
+        ReserveMonitor.ProofStep[] memory proof = new ReserveMonitor.ProofStep[](0);
+        assertFalse(monitor.verifyInclusion(bytes32(0), 0, proof));
     }
 }
