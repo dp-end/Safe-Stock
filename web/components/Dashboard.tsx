@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import OperatorPanel, { type EscapeResult } from "@/components/OperatorPanel";
 import { reserveMonitorAbi } from "@/lib/abi";
 import {
   BLOCK_TIME_SECONDS,
@@ -33,6 +34,8 @@ const THEME = {
 export default function Dashboard() {
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [rpcError, setRpcError] = useState(false);
+  const [firstRedBlock, setFirstRedBlock] = useState<bigint | null>(null);
+  const [escape, setEscape] = useState<EscapeResult | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -46,6 +49,7 @@ export default function Dashboard() {
         });
         if (!alive) return;
         setSnap({ reserves, liabilities, code, ratioBps, lastCommit, block });
+        setFirstRedBlock((prev) => (code === STATUS.UNDER_RESERVED ? (prev ?? block) : null));
         setRpcError(false);
       } catch {
         if (alive) setRpcError(true);
@@ -62,6 +66,8 @@ export default function Dashboard() {
   const theme = THEME[(snap?.code ?? STATUS.STALE) as 0 | 1 | 2];
   const blocksSinceCommit = snap && snap.lastCommit > 0n ? snap.block - snap.lastCommit : null;
   const gap = snap ? snap.reserves - snap.liabilities : 0n;
+  const detectionBlocks =
+    escape && firstRedBlock !== null && firstRedBlock >= escape.transferBlock ? firstRedBlock - escape.transferBlock : null;
 
   return (
     <main className={`flex-1 flex flex-col transition-colors duration-300 ${theme.page}`}>
@@ -92,6 +98,13 @@ export default function Dashboard() {
 
             <StatusLine snap={snap} blocksSinceCommit={blocksSinceCommit} gap={gap} />
 
+            {snap.code === STATUS.UNDER_RESERVED && escape && detectionBlocks !== null && (
+              <p className="text-lg text-white/90">
+                Tespit: {detectionBlocks.toString()} blok (≈ {(Number(detectionBlocks) * BLOCK_TIME_SECONDS).toFixed(1).replace(".", ",")} sn) ·
+                transfer #{escape.transferBlock.toLocaleString("tr-TR")} → panel #{firstRedBlock?.toLocaleString("tr-TR")}
+              </p>
+            )}
+
             <div className="grid grid-cols-3 gap-4 w-full max-w-3xl mt-4">
               <Stat label="Rezerv (zincirden okunan)" value={`${formatToken(snap.reserves)} tUSDC`} />
               <Stat label="Borç (borsanın bildirdiği)" value={`${formatToken(snap.liabilities)} tUSDC`} />
@@ -116,6 +129,8 @@ export default function Dashboard() {
           ReserveMonitor {shortAddress(MONITOR_ADDRESS ?? "0x")} ↗
         </a>
       </footer>
+
+      <OperatorPanel onEscape={setEscape} onReset={() => setEscape(null)} />
     </main>
   );
 }
