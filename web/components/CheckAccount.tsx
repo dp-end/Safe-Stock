@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Hex } from "viem";
 import { reserveMonitorAbi } from "@/lib/abi";
 import { MONITOR_ADDRESS, STATUS, publicClient } from "@/lib/chain";
@@ -26,13 +26,49 @@ async function readVault(): Promise<Vault> {
   return { code, ratioBps, blocksSinceCommit: block - lastCommit };
 }
 
+/** Alarm beeps: three short tones. The AudioContext is unlocked by the "Kontrol et" tap. */
+function beep(ctx: AudioContext | null) {
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  [0, 0.35, 0.7].forEach((t, i) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "square";
+    osc.frequency.value = i % 2 ? 660 : 880;
+    gain.gain.setValueAtTime(0.0001, now + t);
+    gain.gain.exponentialRampToValueAtTime(0.3, now + t + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + t + 0.3);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now + t);
+    osc.stop(now + t + 0.32);
+  });
+}
+
+type Refs = { lastCode: { current: number | null }; audio: { current: AudioContext | null } };
+
+/** Sound + vibration + red flash, only when the vault turns short (not on every refresh). */
+function alarmOnChange(v: Vault, refs: Refs, setFlash: (on: boolean) => void) {
+  if (v.code === STATUS.UNDER_RESERVED && refs.lastCode.current !== STATUS.UNDER_RESERVED) {
+    beep(refs.audio.current);
+    navigator.vibrate?.([300, 120, 300, 120, 600]);
+    setFlash(true);
+    setTimeout(() => setFlash(false), 2500);
+  }
+  refs.lastCode.current = v.code;
+}
+
 /** "Param içeride mi?": get an account, then check two things on-chain from the phone. */
 export default function CheckAccount() {
+  const [name, setName] = useState("");
   const [account, setAccount] = useState<Account | null>(null);
   const [busy, setBusy] = useState(false);
   const [inList, setInList] = useState<boolean | null>(null);
   const [vault, setVault] = useState<Vault | null>(null);
+  const [flash, setFlash] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const audioRef = useRef<AudioContext | null>(null);
+  const lastCodeRef = useRef<number | null>(null);
+
 
   // After the first check, keep the vault live: re-read every ~3 s while the page is visible.
   // (Not faster: every phone in the room shares the venue's IP and the RPC's per-IP limit.)
@@ -45,7 +81,10 @@ export default function CheckAccount() {
       if (document.visibilityState === "visible") {
         try {
           const v = await readVault();
-          if (alive) setVault(v);
+          if (alive) {
+            setVault(v);
+            alarmOnChange(v, { lastCode: lastCodeRef, audio: audioRef }, setFlash);
+          }
         } catch {
           // keep the last value; the next tick retries
         }
@@ -64,6 +103,7 @@ export default function CheckAccount() {
     setInList(null);
     setVault(null);
     setError(null);
+    lastCodeRef.current = null;
     try {
       const res = await fetch("/api/kanit", { cache: "no-store" });
       if (!res.ok) throw new Error();
@@ -77,6 +117,12 @@ export default function CheckAccount() {
 
   async function check() {
     if (!account) return;
+    // Unlock sound inside the tap (browsers only allow audio after a user gesture)
+    const nav = navigator as Navigator & { audioSession?: { type: string } };
+    if (nav.audioSession) nav.audioSession.type = "playback";
+    audioRef.current ??= new AudioContext();
+    void audioRef.current.resume();
+
     setBusy(true);
     setError(null);
     try {
@@ -95,6 +141,7 @@ export default function CheckAccount() {
       ]);
       setInList(ok);
       setVault(v);
+      alarmOnChange(v, { lastCode: lastCodeRef, audio: audioRef }, setFlash);
     } catch {
       setError("Zincire ulaşılamadı, tekrar dene.");
     } finally {
@@ -103,9 +150,11 @@ export default function CheckAccount() {
   }
 
   const balance = account ? BigInt(account.balance) : 0n;
+  const owner = name.trim();
 
   return (
     <main className="flex-1 flex flex-col items-center px-5 py-10">
+      {flash && <div className="pointer-events-none fixed inset-0 z-50 animate-pulse bg-red-600/60" />}
       <div className="w-full max-w-sm flex flex-col gap-4">
         <header className="text-center">
           <h1 className="text-3xl font-semibold tracking-tight">Param içeride mi?</h1>
@@ -114,7 +163,9 @@ export default function CheckAccount() {
 
         {account && (
           <div className="rounded-2xl bg-white/5 border border-white/10 py-5 text-center">
-            <div className="text-sm text-white/50">Hesabın · {account.id}</div>
+            <div className="text-sm text-white/50">
+              {owner ? `Hesap sahibi: ${owner}` : "Hesabın"} · {account.id}
+            </div>
             <div className="mt-1 text-4xl font-semibold">
               {money(balance)} <span className="text-xl text-white/60">tUSDC</span>
             </div>
@@ -122,9 +173,18 @@ export default function CheckAccount() {
         )}
 
         {!account && (
-          <button className="rounded-2xl bg-white text-black py-5 text-xl font-semibold disabled:opacity-60" disabled={busy} onClick={getAccount}>
-            {busy ? "…" : "Bana bir hesap ver"}
-          </button>
+          <>
+            <input
+              className="rounded-2xl border border-white/15 bg-white/5 px-5 py-4 text-center text-xl placeholder:text-white/30"
+              placeholder="Adın (isteğe bağlı)"
+              maxLength={24}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <button className="rounded-2xl bg-white text-black py-5 text-xl font-semibold disabled:opacity-60" disabled={busy} onClick={getAccount}>
+              {busy ? "…" : "Bana bir hesap ver"}
+            </button>
+          </>
         )}
 
         {account && inList === null && (
@@ -139,7 +199,7 @@ export default function CheckAccount() {
             <VaultRow vault={vault} balance={balance} />
             <p className="text-center text-xs text-white/40">
               <span className="mr-1.5 inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
-              canlı
+              canlı · kasa eksilirse sesle uyarır
             </p>
             <button className="text-sm text-white/50 underline" onClick={getAccount}>
               Başka hesap
