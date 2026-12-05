@@ -75,7 +75,7 @@ export default function Dashboard() {
       <header className="flex items-center justify-between px-8 py-5 border-b border-white/10">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">Canlı Rezerv Kanıtı</h1>
-          <p className="text-sm text-white/60">Borsanın kasası her blokta zincirde denetleniyor · Monad testnet</p>
+          <p className="text-sm text-white/60">Borsanın kasası, her blokta zincirde · Monad testnet</p>
         </div>
         <div className="text-right font-mono text-sm text-white/70">
           <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 mr-2 animate-pulse" />
@@ -95,7 +95,7 @@ export default function Dashboard() {
             <div className={`text-[9rem] leading-none font-semibold tracking-tight ${theme.color}`}>
               {snap.lastCommit === 0n ? "—" : `%${formatRatio(snap.ratioBps)}`}
             </div>
-            <p className="text-white/70 text-lg">rezerv / borç oranı</p>
+            <p className="text-white/70 text-lg">kasa doluluğu</p>
 
             <StatusLine snap={snap} blocksSinceCommit={blocksSinceCommit} gap={gap} />
 
@@ -107,8 +107,8 @@ export default function Dashboard() {
             )}
 
             <div className="grid grid-cols-3 gap-4 w-full max-w-3xl mt-4">
-              <Stat label="Rezerv (zincirden okunan)" value={`${formatToken(snap.reserves)} tUSDC`} />
-              <Stat label="Borç (borsanın bildirdiği)" value={`${formatToken(snap.liabilities)} tUSDC`} />
+              <Stat label="Kasada" value={`${formatToken(snap.reserves)} tUSDC`} />
+              <Stat label="Müşterilere borç" value={`${formatToken(snap.liabilities)} tUSDC`} />
               <Stat
                 label="Fark"
                 value={`${gap >= 0n ? "+" : "−"}${formatToken(gap >= 0n ? gap : -gap)} tUSDC`}
@@ -120,7 +120,7 @@ export default function Dashboard() {
 
       <footer className="flex flex-wrap items-center justify-between gap-2 px-8 py-4 border-t border-white/10 text-sm text-white/60">
         <span>
-          Son commit:{" "}
+          Son rapor:{" "}
           {blocksSinceCommit === null
             ? "yok"
             : `${blocksSinceCommit.toLocaleString("tr-TR")} blok önce (≈ ${(Number(blocksSinceCommit) * BLOCK_TIME_SECONDS).toFixed(0)} sn)`}
@@ -150,12 +150,12 @@ function StatusLine({ snap, blocksSinceCommit, gap }: { snap: Snapshot; blocksSi
       <p className="text-2xl text-amber-300 text-center">
         {blocksSinceCommit === null
           ? "Borsa henüz rapor göndermedi"
-          : `Borsa ${blocksSinceCommit.toLocaleString("tr-TR")} bloktur rapor vermiyor`}
-        <span className="block text-base text-white/50 mt-1">Borç bilgisi güncel değil. Borsa simülatörü kapalı olabilir.</span>
+          : `Borsa ${blocksSinceCommit.toLocaleString("tr-TR")} bloktur sessiz`}
+        <span className="block text-base text-white/50 mt-1">Borç bilgisi eski</span>
       </p>
     );
   }
-  return <p className="text-2xl text-emerald-300 text-center">Rezerv, kullanıcılara olan borcu karşılıyor</p>;
+  return <p className="text-2xl text-emerald-300 text-center">Kasa, tüm borcu karşılıyor</p>;
 }
 
 function Stat({ label, value }: { label: string; value: string }) {

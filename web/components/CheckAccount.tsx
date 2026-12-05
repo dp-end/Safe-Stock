@@ -1,12 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { Hex } from "viem";
 import { reserveMonitorAbi } from "@/lib/abi";
-import { MONITOR_ADDRESS, STATUS, formatRatio, formatToken, publicClient } from "@/lib/chain";
-
-type Vault = { reserves: bigint; liabilities: bigint; code: number; ratioBps: bigint; blocksSinceCommit: bigint };
+import { MONITOR_ADDRESS, STATUS, publicClient } from "@/lib/chain";
 
 type Account = {
   id: string;
@@ -15,20 +12,31 @@ type Account = {
   proof: { siblingHash: Hex; siblingSum: string; siblingOnLeft: boolean }[];
 };
 
-const formatBalance = (units: string) =>
+type Vault = { code: number; ratioBps: bigint; blocksSinceCommit: bigint };
+
+const money = (units: bigint) =>
   (Number(units) / 1_000_000).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-/** "Param içeride mi?": get one account from the exchange, verify its proof on-chain from the phone. */
+async function readVault(): Promise<Vault> {
+  const [, , code, ratioBps, lastCommit, block] = await publicClient.readContract({
+    address: MONITOR_ADDRESS,
+    abi: reserveMonitorAbi,
+    functionName: "snapshot",
+  });
+  return { code, ratioBps, blocksSinceCommit: block - lastCommit };
+}
+
+/** "Param içeride mi?": get an account, then check two things on-chain from the phone. */
 export default function CheckAccount() {
   const [account, setAccount] = useState<Account | null>(null);
-  const [busy, setBusy] = useState<"account" | "verify" | null>(null);
-  const [verified, setVerified] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [inList, setInList] = useState<boolean | null>(null);
   const [vault, setVault] = useState<Vault | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // After the first check, keep the vault status live: re-read it every ~3 s while the page is visible.
-  // (3 s, not faster: every phone in the room shares the venue's IP and the RPC's per-IP limit.)
-  const watching = verified !== null;
+  // After the first check, keep the vault live: re-read every ~3 s while the page is visible.
+  // (Not faster: every phone in the room shares the venue's IP and the RPC's per-IP limit.)
+  const watching = inList !== null;
   useEffect(() => {
     if (!watching) return;
     let alive = true;
@@ -36,12 +44,8 @@ export default function CheckAccount() {
     async function tick() {
       if (document.visibilityState === "visible") {
         try {
-          const [reserves, liabilities, code, ratioBps, lastCommit, block] = await publicClient.readContract({
-            address: MONITOR_ADDRESS,
-            abi: reserveMonitorAbi,
-            functionName: "snapshot",
-          });
-          if (alive) setVault({ reserves, liabilities, code, ratioBps, blocksSinceCommit: block - lastCommit });
+          const v = await readVault();
+          if (alive) setVault(v);
         } catch {
           // keep the last value; the next tick retries
         }
@@ -56,8 +60,8 @@ export default function CheckAccount() {
   }, [watching]);
 
   async function getAccount() {
-    setBusy("account");
-    setVerified(null);
+    setBusy(true);
+    setInList(null);
     setVault(null);
     setError(null);
     try {
@@ -65,19 +69,18 @@ export default function CheckAccount() {
       if (!res.ok) throw new Error();
       setAccount(await res.json());
     } catch {
-      setError("Hesap alınamadı, tekrar dene.");
+      setError("Olmadı, tekrar dene.");
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   }
 
-  async function verify() {
+  async function check() {
     if (!account) return;
-    setBusy("verify");
+    setBusy(true);
     setError(null);
     try {
-      // Two different questions: is my balance in the exchange's liabilities, and is there money in the vault for them?
-      const [ok, snap] = await Promise.all([
+      const [ok, v] = await Promise.all([
         publicClient.readContract({
           address: MONITOR_ADDRESS,
           abi: reserveMonitorAbi,
@@ -88,124 +91,94 @@ export default function CheckAccount() {
             account.proof.map((s) => ({ siblingHash: s.siblingHash, siblingSum: BigInt(s.siblingSum), siblingOnLeft: s.siblingOnLeft })),
           ],
         }),
-        publicClient.readContract({ address: MONITOR_ADDRESS, abi: reserveMonitorAbi, functionName: "snapshot" }),
+        readVault(),
       ]);
-      const [reserves, liabilities, code, ratioBps, lastCommit, block] = snap;
-      setVerified(ok);
-      setVault({ reserves, liabilities, code, ratioBps, blocksSinceCommit: block - lastCommit });
+      setInList(ok);
+      setVault(v);
     } catch {
       setError("Zincire ulaşılamadı, tekrar dene.");
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   }
 
+  const balance = account ? BigInt(account.balance) : 0n;
+
   return (
-    <main className="flex-1 flex flex-col items-center px-5 py-8">
-      <div className="w-full max-w-md flex flex-col gap-5">
-        <header>
+    <main className="flex-1 flex flex-col items-center px-5 py-10">
+      <div className="w-full max-w-sm flex flex-col gap-4">
+        <header className="text-center">
           <h1 className="text-3xl font-semibold tracking-tight">Param içeride mi?</h1>
-          <p className="mt-2 text-white/70">
-            Borsa sana sadece kendi hesabının kanıtını verir. Doğrulamayı telefonun doğrudan Monad zincirinde yapar; borsaya
-            güvenmen gerekmez.
-          </p>
+          <p className="mt-1 text-white/60">Borsaya güvenme, zincirden kendin bak.</p>
         </header>
 
-        <button
-          className="rounded-xl bg-white text-black py-4 text-lg font-semibold disabled:opacity-60"
-          disabled={busy !== null}
-          onClick={getAccount}
-        >
-          {busy === "account" ? "Hesap alınıyor…" : account ? "Başka bir hesap ver" : "1. Rastgele bir hesap ver"}
-        </button>
-
         {account && (
-          <div className="rounded-xl border border-white/15 bg-white/5 px-5 py-4">
-            <div className="text-xs uppercase tracking-wider text-white/50">Senin hesabın</div>
-            <div className="mt-1 text-xl font-semibold">{account.id}</div>
-            <div className="text-2xl font-semibold">{formatBalance(account.balance)} tUSDC</div>
+          <div className="rounded-2xl bg-white/5 border border-white/10 py-5 text-center">
+            <div className="text-sm text-white/50">Hesabın · {account.id}</div>
+            <div className="mt-1 text-4xl font-semibold">
+              {money(balance)} <span className="text-xl text-white/60">tUSDC</span>
+            </div>
           </div>
         )}
 
-        {account && (
-          <button
-            className="rounded-xl bg-emerald-500 text-black py-4 text-lg font-semibold disabled:opacity-60"
-            disabled={busy !== null}
-            onClick={verify}
-          >
-            {busy === "verify" ? "Zincirde doğrulanıyor…" : "2. Param içeride mi?"}
+        {!account && (
+          <button className="rounded-2xl bg-white text-black py-5 text-xl font-semibold disabled:opacity-60" disabled={busy} onClick={getAccount}>
+            {busy ? "…" : "Bana bir hesap ver"}
           </button>
         )}
 
-        {verified === true && (
-          <div className="rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-5 py-4">
-            <div className="text-xs uppercase tracking-wider text-white/50">1. Bakiyen listede mi?</div>
-            <div className="mt-1 text-xl font-semibold text-emerald-300">✓ Bakiyen borsanın borç listesinde</div>
-            <p className="mt-1 text-sm text-white/70">
-              Zincirde doğrulandı: kanıt {account?.proof.length} adımdan oluşuyor ve zincirdeki kökle birebir eşleşti.
-              Diğer 999 kullanıcının kimliğini ve bakiyesini görmedin.
-            </p>
-          </div>
+        {account && inList === null && (
+          <button className="rounded-2xl bg-emerald-500 text-black py-5 text-xl font-semibold disabled:opacity-60" disabled={busy} onClick={check}>
+            {busy ? "Zincirde bakılıyor…" : "Kontrol et"}
+          </button>
         )}
-        {verified !== null && vault && <VaultStatus vault={vault} />}
-        {verified !== null && vault && (
-          <p className="-mt-2 text-xs text-white/50">
-            <span className="mr-1.5 inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
-            Kasa durumu canlı: 3 saniyede bir zincirden okunuyor
-          </p>
-        )}
-        {verified === false && (
-          <div className="rounded-xl border border-red-400/50 bg-red-500/15 px-5 py-4">
-            <div className="text-xl font-semibold text-red-300">✗ Bu bakiye zincirdeki kökte yok</div>
-            <p className="mt-1 text-sm text-white/70">Borsa seni ağaca koymamış ya da bakiyeni yanlış yazmış olabilir.</p>
-          </div>
-        )}
-        {error && <p className="text-amber-300">{error}</p>}
 
-        <Link className="text-sm text-white/50 underline" href="/">
-          Canlı panele dön
-        </Link>
+        {inList !== null && vault && (
+          <>
+            <Row tone={inList ? "good" : "bad"} icon={inList ? "✓" : "✗"} title={inList ? "Bakiyen listede" : "Bakiyen listede yok"} />
+            <VaultRow vault={vault} balance={balance} />
+            <p className="text-center text-xs text-white/40">
+              <span className="mr-1.5 inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+              canlı
+            </p>
+            <button className="text-sm text-white/50 underline" onClick={getAccount}>
+              Başka hesap
+            </button>
+          </>
+        )}
+
+        {error && <p className="text-center text-amber-300">{error}</p>}
       </div>
     </main>
   );
 }
 
-/** Second question: does the vault hold enough for everyone on the list? */
-function VaultStatus({ vault }: { vault: Vault }) {
-  const ratio = `%${formatRatio(vault.ratioBps)}`;
-  if (vault.code === STATUS.UNDER_RESERVED) {
-    return (
-      <div className="rounded-xl border border-red-400/60 bg-red-600/25 px-5 py-4">
-        <div className="text-xs uppercase tracking-wider text-white/50">2. Kasada karşılığı var mı?</div>
-        <div className="mt-1 text-xl font-semibold text-red-300">
-          ✗ Kasada {formatToken(vault.liabilities - vault.reserves)} tUSDC eksik ({ratio})
-        </div>
-        <p className="mt-1 text-sm text-white/80">
-          Bakiyen listede, yani borsa sana borçlu olduğunu kabul ediyor. Ama kasada bu borçların karşılığı tam yok.
-        </p>
-      </div>
-    );
-  }
-  if (vault.code === STATUS.STALE) {
-    return (
-      <div className="rounded-xl border border-amber-400/50 bg-amber-500/15 px-5 py-4">
-        <div className="text-xs uppercase tracking-wider text-white/50">2. Kasada karşılığı var mı?</div>
-        <div className="mt-1 text-xl font-semibold text-amber-300">
-          ! Borsa {vault.blocksSinceCommit.toLocaleString("tr-TR")} bloktur rapor vermiyor
-        </div>
-        <p className="mt-1 text-sm text-white/80">
-          Son bildirilen borca göre kasa {ratio} dolu, ama borç bilgisi güncel değil.
-        </p>
-      </div>
-    );
-  }
+const TONES = {
+  good: "bg-emerald-500/15 border-emerald-400/50 text-emerald-300",
+  bad: "bg-red-600/25 border-red-400/60 text-red-300",
+  warn: "bg-amber-500/15 border-amber-400/50 text-amber-300",
+} as const;
+
+function Row({ tone, icon, title, note }: { tone: keyof typeof TONES; icon: string; title: string; note?: string }) {
   return (
-    <div className="rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-5 py-4">
-      <div className="text-xs uppercase tracking-wider text-white/50">2. Kasada karşılığı var mı?</div>
-      <div className="mt-1 text-xl font-semibold text-emerald-300">✓ Kasa sağlam ({ratio})</div>
-      <p className="mt-1 text-sm text-white/80">
-        Kasada {formatToken(vault.reserves)} tUSDC var; tüm müşterilere olan {formatToken(vault.liabilities)} tUSDC borcu karşılıyor.
-      </p>
+    <div className={`flex items-center gap-4 rounded-2xl border px-5 py-4 ${TONES[tone]}`}>
+      <span className="text-4xl leading-none font-semibold">{icon}</span>
+      <div>
+        <div className="text-2xl font-semibold leading-tight">{title}</div>
+        {note && <div className="mt-0.5 text-sm text-white/70">{note}</div>}
+      </div>
     </div>
   );
+}
+
+function VaultRow({ vault, balance }: { vault: Vault; balance: bigint }) {
+  const percent = Math.floor(Number(vault.ratioBps) / 100);
+  if (vault.code === STATUS.UNDER_RESERVED) {
+    const covered = (balance * vault.ratioBps) / 10_000n;
+    return <Row tone="bad" icon="✗" title={`Kasa eksik · %${percent}`} note={`Sana düşen: ${money(covered)} / ${money(balance)} tUSDC`} />;
+  }
+  if (vault.code === STATUS.STALE) {
+    return <Row tone="warn" icon="!" title="Borsa sessiz" note={`Son rapor ${vault.blocksSinceCommit.toLocaleString("tr-TR")} blok önce`} />;
+  }
+  return <Row tone="good" icon="✓" title={`Kasa dolu · %${percent}`} note="Paranın tamamı karşılanıyor" />;
 }

@@ -16,8 +16,7 @@ export default function CheckQr() {
       <QRCodeSVG value={url} size={112} />
       <div className="pr-2 text-sm leading-snug">
         <div className="font-semibold">Param içeride mi?</div>
-        <div className="text-black/60">Telefonunla tara,</div>
-        <div className="text-black/60">kendin doğrula</div>
+        <div className="text-black/60">Telefonla tara</div>
       </div>
     </a>
   );
