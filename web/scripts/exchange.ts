@@ -10,9 +10,10 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createPublicClient, createWalletClient, formatEther, http, parseAbi, type Address, type Hex } from "viem";
+import { createPublicClient, createWalletClient, formatEther, parseAbi, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { monadTestnet } from "viem/chains";
+import { rpcTransport } from "../lib/chain";
 import { buildUserTree, parseUsers, type UserRecord } from "../lib/users-data";
 
 const COMMIT_EVERY = 20n; // blocks, ~6 s at ~0.3 s per block
@@ -32,7 +33,7 @@ function env(name: string): string {
 
 const monitor = env("NEXT_PUBLIC_MONITOR_ADDRESS") as Address;
 const account = privateKeyToAccount(env("EXCHANGE_PRIVATE_KEY") as Hex);
-const transport = http(env("NEXT_PUBLIC_RPC_URL"));
+const transport = rpcTransport();
 const publicClient = createPublicClient({ chain: monadTestnet, transport });
 const wallet = createWalletClient({ chain: monadTestnet, transport, account });
 const maxCommits = process.argv[2] ? Number(process.argv[2]) : Infinity;

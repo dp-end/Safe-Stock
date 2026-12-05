@@ -2,11 +2,11 @@
  * Server-only helpers for the operator API routes. Private keys are read from
  * server environment variables and never reach the browser.
  */
-import { createPublicClient, createWalletClient, erc20Abi, http, type Address, type Hex } from "viem";
+import { createPublicClient, createWalletClient, erc20Abi, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { monadTestnet } from "viem/chains";
 import { reserveMonitorAbi } from "./abi";
-import { MONITOR_ADDRESS, RPC_URL, TOKEN_ADDRESS } from "./chain";
+import { MONITOR_ADDRESS, TOKEN_ADDRESS, rpcTransport } from "./chain";
 
 export const ESCAPE_AMOUNT = 200_000n * 1_000_000n; // 200,000 tUSDC
 
@@ -21,7 +21,7 @@ export function isOperator(request: Request): boolean {
   return !!secret && request.headers.get("x-operator-secret") === secret;
 }
 
-const transport = http(RPC_URL);
+const transport = rpcTransport();
 export const serverClient = createPublicClient({ chain: monadTestnet, transport });
 
 function walletFor(keyEnv: string) {

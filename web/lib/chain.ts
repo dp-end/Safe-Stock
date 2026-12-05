@@ -2,7 +2,7 @@
  * Browser-safe chain access: only public addresses and a read-only client.
  * NEXT_PUBLIC_* values are inlined at build time.
  */
-import { createPublicClient, http, type Address } from "viem";
+import { createPublicClient, fallback, http, type Address } from "viem";
 import { monadTestnet } from "viem/chains";
 
 export const MONITOR_ADDRESS = process.env.NEXT_PUBLIC_MONITOR_ADDRESS as Address;
@@ -11,7 +11,11 @@ export const RPC_URL = process.env.NEXT_PUBLIC_RPC_URL ?? "https://testnet-rpc.m
 export const EXPLORER_URL = "https://testnet.monadvision.com";
 export const BLOCK_TIME_SECONDS = 0.3;
 
-export const publicClient = createPublicClient({ chain: monadTestnet, transport: http(RPC_URL) });
+/** Public RPCs share a per-IP rate limit (a venue Wi-Fi is one IP), so fall back on 429s. */
+export const RPC_URLS = [...new Set([RPC_URL, "https://rpc.ankr.com/monad_testnet", "https://rpc-testnet.monadinfra.com"])];
+export const rpcTransport = () => fallback(RPC_URLS.map((url) => http(url, { retryCount: 0, timeout: 8_000 })));
+
+export const publicClient = createPublicClient({ chain: monadTestnet, transport: rpcTransport() });
 
 export const STATUS = { HEALTHY: 0, UNDER_RESERVED: 1, STALE: 2 } as const;
 
