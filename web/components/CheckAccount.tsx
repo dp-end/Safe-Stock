@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useState } from "react";
 import type { Hex } from "viem";
 import { reserveMonitorAbi } from "@/lib/abi";
-import { MONITOR_ADDRESS, publicClient } from "@/lib/chain";
+import { MONITOR_ADDRESS, STATUS, formatRatio, formatToken, publicClient } from "@/lib/chain";
+
+type Vault = { reserves: bigint; liabilities: bigint; code: number; ratioBps: bigint; blocksSinceCommit: bigint };
 
 type Account = {
   id: string;
@@ -21,11 +23,13 @@ export default function CheckAccount() {
   const [account, setAccount] = useState<Account | null>(null);
   const [busy, setBusy] = useState<"account" | "verify" | null>(null);
   const [verified, setVerified] = useState<boolean | null>(null);
+  const [vault, setVault] = useState<Vault | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function getAccount() {
     setBusy("account");
     setVerified(null);
+    setVault(null);
     setError(null);
     try {
       const res = await fetch("/api/kanit", { cache: "no-store" });
@@ -43,17 +47,23 @@ export default function CheckAccount() {
     setBusy("verify");
     setError(null);
     try {
-      const ok = await publicClient.readContract({
-        address: MONITOR_ADDRESS,
-        abi: reserveMonitorAbi,
-        functionName: "verifyInclusion",
-        args: [
-          account.userHash,
-          BigInt(account.balance),
-          account.proof.map((s) => ({ siblingHash: s.siblingHash, siblingSum: BigInt(s.siblingSum), siblingOnLeft: s.siblingOnLeft })),
-        ],
-      });
+      // Two different questions: is my balance in the exchange's liabilities, and is there money in the vault for them?
+      const [ok, snap] = await Promise.all([
+        publicClient.readContract({
+          address: MONITOR_ADDRESS,
+          abi: reserveMonitorAbi,
+          functionName: "verifyInclusion",
+          args: [
+            account.userHash,
+            BigInt(account.balance),
+            account.proof.map((s) => ({ siblingHash: s.siblingHash, siblingSum: BigInt(s.siblingSum), siblingOnLeft: s.siblingOnLeft })),
+          ],
+        }),
+        publicClient.readContract({ address: MONITOR_ADDRESS, abi: reserveMonitorAbi, functionName: "snapshot" }),
+      ]);
+      const [reserves, liabilities, code, ratioBps, lastCommit, block] = snap;
       setVerified(ok);
+      setVault({ reserves, liabilities, code, ratioBps, blocksSinceCommit: block - lastCommit });
     } catch {
       setError("Zincire ulaşılamadı, tekrar dene.");
     } finally {
@@ -100,13 +110,15 @@ export default function CheckAccount() {
 
         {verified === true && (
           <div className="rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-5 py-4">
-            <div className="text-xl font-semibold text-emerald-300">✓ Bakiyen zincirde doğrulandı</div>
+            <div className="text-xs uppercase tracking-wider text-white/50">1. Bakiyen listede mi?</div>
+            <div className="mt-1 text-xl font-semibold text-emerald-300">✓ Bakiyen borsanın borç listesinde</div>
             <p className="mt-1 text-sm text-white/70">
-              Kanıt {account?.proof.length} adımdan oluşuyor ve zincirdeki kökle birebir eşleşti. Diğer 999 kullanıcının
-              kimliğini ve bakiyesini görmedin.
+              Zincirde doğrulandı: kanıt {account?.proof.length} adımdan oluşuyor ve zincirdeki kökle birebir eşleşti.
+              Diğer 999 kullanıcının kimliğini ve bakiyesini görmedin.
             </p>
           </div>
         )}
+        {verified !== null && vault && <VaultStatus vault={vault} />}
         {verified === false && (
           <div className="rounded-xl border border-red-400/50 bg-red-500/15 px-5 py-4">
             <div className="text-xl font-semibold text-red-300">✗ Bu bakiye zincirdeki kökte yok</div>
@@ -120,5 +132,45 @@ export default function CheckAccount() {
         </Link>
       </div>
     </main>
+  );
+}
+
+/** Second question: does the vault hold enough for everyone on the list? */
+function VaultStatus({ vault }: { vault: Vault }) {
+  const ratio = `%${formatRatio(vault.ratioBps)}`;
+  if (vault.code === STATUS.UNDER_RESERVED) {
+    return (
+      <div className="rounded-xl border border-red-400/60 bg-red-600/25 px-5 py-4">
+        <div className="text-xs uppercase tracking-wider text-white/50">2. Kasada karşılığı var mı?</div>
+        <div className="mt-1 text-xl font-semibold text-red-300">
+          ✗ Kasada {formatToken(vault.liabilities - vault.reserves)} tUSDC eksik ({ratio})
+        </div>
+        <p className="mt-1 text-sm text-white/80">
+          Bakiyen listede, yani borsa sana borçlu olduğunu kabul ediyor. Ama kasada bu borçların karşılığı tam yok.
+        </p>
+      </div>
+    );
+  }
+  if (vault.code === STATUS.STALE) {
+    return (
+      <div className="rounded-xl border border-amber-400/50 bg-amber-500/15 px-5 py-4">
+        <div className="text-xs uppercase tracking-wider text-white/50">2. Kasada karşılığı var mı?</div>
+        <div className="mt-1 text-xl font-semibold text-amber-300">
+          ! Borsa {vault.blocksSinceCommit.toLocaleString("tr-TR")} bloktur rapor vermiyor
+        </div>
+        <p className="mt-1 text-sm text-white/80">
+          Son bildirilen borca göre kasa {ratio} dolu, ama borç bilgisi güncel değil.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-5 py-4">
+      <div className="text-xs uppercase tracking-wider text-white/50">2. Kasada karşılığı var mı?</div>
+      <div className="mt-1 text-xl font-semibold text-emerald-300">✓ Kasa sağlam ({ratio})</div>
+      <p className="mt-1 text-sm text-white/80">
+        Kasada {formatToken(vault.reserves)} tUSDC var; tüm müşterilere olan {formatToken(vault.liabilities)} tUSDC borcu karşılıyor.
+      </p>
+    </div>
   );
 }
