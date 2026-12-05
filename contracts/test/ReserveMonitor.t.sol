@@ -223,4 +223,16 @@ contract ReserveMonitorTest is Test {
         ReserveMonitor.ProofStep[] memory proof = new ReserveMonitor.ProofStep[](0);
         assertFalse(monitor.verifyInclusion(bytes32(0), 0, proof));
     }
+
+    // ------------------------------------------------------------------
+    // Dispute
+    // ------------------------------------------------------------------
+
+    function test_DisputeEmitsEvent() public {
+        address user = makeAddr("user");
+        vm.expectEmit(true, true, false, true, address(monitor));
+        emit ReserveMonitor.Dispute(user, ALI, 1240e6, block.number);
+        vm.prank(user);
+        monitor.dispute(ALI, 1240e6);
+    }
 }

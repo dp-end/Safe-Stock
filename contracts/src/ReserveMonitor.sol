@@ -31,6 +31,7 @@ contract ReserveMonitor {
 
     event LiabilitiesCommitted(bytes32 indexed root, uint256 total, uint256 reserves, uint256 blockNumber);
     event Alarm(uint8 indexed statusCode, uint256 reserves, uint256 liabilities, uint256 blockNumber);
+    event Dispute(address indexed sender, bytes32 indexed userHash, uint256 claimedBalance, uint256 blockNumber);
 
     error NotExchange();
     error ZeroLiabilities();
@@ -103,6 +104,11 @@ contract ReserveMonitor {
         uint256 r = reserves();
         (code,) = _status(r);
         if (code != STATUS_HEALTHY) emit Alarm(code, r, totalLiabilities, block.number);
+    }
+
+    /// @notice Public signal from a user who is missing from the tree or has a wrong balance.
+    function dispute(bytes32 userHash, uint256 claimedBalance) external {
+        emit Dispute(msg.sender, userHash, claimedBalance, block.number);
     }
 
     function getReserveWallets() external view returns (address[] memory) {
