@@ -8,7 +8,21 @@ import { monadTestnet } from "viem/chains";
 import { reserveMonitorAbi } from "./abi";
 import { MONITOR_ADDRESS, TOKEN_ADDRESS, rpcTransport } from "./chain";
 
-export const ESCAPE_AMOUNT = 200_000n * 1_000_000n; // 200,000 tUSDC
+export const TOKEN_UNITS = 1_000_000n; // tUSDC has 6 decimals
+
+/** "30000" or "30.000" (whole tUSDC) -> units; null if not a positive whole number. */
+export function parseWholeTokens(input: unknown): bigint | null {
+  const digits = String(input ?? "").replace(/[.\s]/g, "");
+  if (!/^\d{1,9}$/.test(digits)) return null;
+  const amount = BigInt(digits) * TOKEN_UNITS;
+  return amount > 0n ? amount : null;
+}
+
+/** Current status code and ratio, read on the server. */
+export async function readStatus() {
+  const [code, ratioBps] = await serverClient.readContract({ address: MONITOR_ADDRESS, abi: reserveMonitorAbi, functionName: "status" });
+  return { code, ratioBps };
+}
 
 function env(name: string): string {
   const value = process.env[name];

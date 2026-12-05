@@ -86,9 +86,11 @@ pnpm dev                   # http://localhost:3000 (operator buttons: /?op=<OPER
 
 1. Start the simulator (`pnpm exchange`): the dashboard is green at **105.26%**.
 2. The audience scans the QR code and checks a random account on `/kontrol`: verified on-chain.
-3. The operator presses **Kurucu kaçıyor** (the founder runs): 200,000 tUSDC leave the cold wallet. The screen turns red at **84.21%**, "Kasada 150.000 tUSDC eksik", and an `Alarm` event is written on-chain.
+3. The operator types an amount and presses **Kurucu kaçıyor** (the founder runs): that much tUSDC leaves the cold wallet.
+   - Up to 50,000 tUSDC the vault still covers the debt, so the dashboard stays green (30,000 → 102.10%).
+   - Above that it turns red and an `Alarm` event is written on-chain (200,000 → **84.21%**, "Kasada 150.000 tUSDC eksik").
 4. Stop the simulator: about 15 s later the dashboard turns orange, "silent".
-5. **Sıfırla** moves the money back for the next run.
+5. **Sıfırla** moves everything in the escape wallet back for the next run.
 
 | Alarm | Silent exchange | Phone check |
 | --- | --- | --- |
