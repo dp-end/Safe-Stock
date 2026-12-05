@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import CheckQr from "@/components/CheckQr";
 import OperatorPanel, { type EscapeResult } from "@/components/OperatorPanel";
 import { reserveMonitorAbi } from "@/lib/abi";
 import {
@@ -130,6 +131,7 @@ export default function Dashboard() {
         </a>
       </footer>
 
+      <CheckQr />
       <OperatorPanel onEscape={setEscape} onReset={() => setEscape(null)} />
     </main>
   );
